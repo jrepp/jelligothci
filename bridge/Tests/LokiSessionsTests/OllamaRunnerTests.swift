@@ -70,7 +70,7 @@ private func brave(_ request: URLRequest, _ body: JSONValue?) -> FakeLocal.Reply
     guard request.url?.host == "mcp.test" else { return nil }
     let id: Any = body?["id"].map { if case .number(let n) = $0 { Int(n) as Any } else { 0 as Any } } ?? 0
     switch body?["method"]?.string {
-    case "initialize": return event(id, ["protocolVersion": "2025-06-18", "capabilities": [:]])
+    case "initialize": return event(id, ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Bool]()]])
     case "notifications/initialized": return FakeLocal.Reply(status: 202, body: "")
     case "tools/list":
         return event(id, ["tools": [["name": "brave_web_search", "description": "Search the web",

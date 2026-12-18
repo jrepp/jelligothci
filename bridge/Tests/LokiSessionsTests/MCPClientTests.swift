@@ -147,7 +147,7 @@ struct ScriptedMCP: Sendable {
         }
         switch seen.method {
         case "initialize":
-            return answer(["result": ["protocolVersion": "2025-06-18", "capabilities": [:]]],
+            return answer(["result": ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Bool]()]]],
                           headers: session.map { ["Mcp-Session-Id": $0] } ?? [:])
         case "notifications/initialized": return LocalWire.Reply(status: 202)
         case "tools/list": return answer(["result": ["tools": tools]])
@@ -177,7 +177,8 @@ private func methods(_ host: String) -> [String] { LocalWire.requests(host).comp
     let seen = LocalWire.requests(host)
     #expect(seen[0].header("Mcp-Session-Id") == nil)
     #expect(seen.dropFirst().allSatisfy { $0.header("Mcp-Session-Id") == "abc-123" })
-    #expect(seen.allSatisfy { $0.header("MCP-Protocol-Version") == "2025-06-18" })
+    #expect(seen[0].header("MCP-Protocol-Version") == "2025-11-25")
+    #expect(seen.dropFirst().allSatisfy { $0.header("MCP-Protocol-Version") == "2025-06-18" })
     #expect(seen.allSatisfy { $0.header("Accept") == "application/json, text/event-stream" })
     #expect(seen.allSatisfy { $0.header("Content-Type") == "application/json" })
     // Ids rise, the notification has none, and initialize says who the client is.
@@ -492,5 +493,21 @@ func anyBytesAsAReplyNeverTrap(_ seed: Int) {
         #expect(a == b && (type != "text/event-stream" || a["id"] == .number(1)), "seed \(seed)")
     case (.failure, .failure): break
     default: Issue.record("seed \(seed): two parses disagreed")
+    }
+}
+
+@Test func mismatchedRepliesAndUnsupportedHandshakesAreRejected() async {
+    for mode in ["id", "version", "tools"] {
+        let host = LocalWire.host { seen in
+            if seen.method == "initialize", mode != "id" {
+                return .json(["jsonrpc": "2.0", "id": rpcID(seen), "result": [
+                    "protocolVersion": mode == "version" ? "2099-01-01" : "2025-11-25",
+                    "capabilities": mode == "tools" ? [:] : ["tools": [:]]]])
+            }
+            if seen.method == "tools/list" { return .json(["jsonrpc": "2.0", "id": 99, "result": ["tools": []]]) }
+            return ScriptedMCP().reply(seen)
+        }
+        await #expect(throws: LocalHTTP.Failure.self) { try await client(host).tools() }
+        if mode != "id" { #expect(methods(host) == ["initialize"]) }
     }
 }

@@ -128,3 +128,10 @@ before changing interfaces; follow [CONTRIBUTING.md](CONTRIBUTING.md).
 | Latest slice changes and verification status | [Sleep, habits and collectibles](docs-cms/memos/memo-018-sleep-habits-and-collectible-presents.md) |
 | Decisions, requirements and proposals | [Project memory index](docs-cms/README.md) |
 | Planned game systems | [RFC-001](docs-cms/rfcs/rfc-001-virtual-pet-systems-architecture.md) and [pet memory proposal](docs-cms/rfcs/rfc-002-pet-memory-and-persistent-activities.md) |
+
+## Brave search on the Mac bridge
+
+The bridge owns the MCP session. Concurrent requests share initialization
+and follow the negotiated version and session ID. The client checks reply
+IDs and clears stale session state on expiry. Run MCPClientTests from the
+bridge package when changing this behavior. The board protocol is unchanged.

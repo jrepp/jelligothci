@@ -85,7 +85,8 @@ public actor MCPClient {
     }
 
     public static let braveSearchBridge = URL(string: "http://127.0.0.1:18424/mcp")!
-    static let protocolVersion = "2025-06-18"
+    static let protocolVersion = "2025-11-25"
+    private var version = MCPClient.protocolVersion
     static let maxReply = 1 << 20
     static let service = "Brave Search Bridge"
 
@@ -146,7 +147,13 @@ public actor MCPClient {
             "protocolVersion": .string(Self.protocolVersion), "capabilities": .object([:]),
             "clientInfo": .object(["name": .string("Loki Bridge"), "version": .string("1")]),
         ])
-        _ = try await exchange("initialize", params)
+        let info = try await exchange("initialize", params)
+        guard let selected = info["protocolVersion"]?.string,
+              [Self.protocolVersion, "2025-06-18", "2025-03-26"].contains(selected),
+              case .object? = info["capabilities"]?["tools"] else {
+            throw LocalHTTP.Failure("Incompatible MCP tools server")
+        }
+        version = selected
         _ = try await http.send(endpoint, .object(["jsonrpc": .string("2.0"), "method": .string("notifications/initialized")]),
                                 headers: headers(), limit: Self.maxReply, service: Self.service)
     }
@@ -158,6 +165,8 @@ public actor MCPClient {
         } catch {
             started = false
             sessionID = nil
+            version = Self.protocolVersion
+            cached = nil
             throw error
         }
     }
@@ -169,8 +178,12 @@ public actor MCPClient {
                                      "params": params])
         let (data, response) = try await http.send(endpoint, body, headers: headers(), limit: Self.maxReply,
                                                    service: Self.service)
-        if let session = response.value(forHTTPHeaderField: "Mcp-Session-Id"), !session.isEmpty { sessionID = session }
+        if method == "initialize", let session = response.value(forHTTPHeaderField: "Mcp-Session-Id"), !session.isEmpty { sessionID = session }
         let message = try Self.response(to: id, in: data, type: response.value(forHTTPHeaderField: "Content-Type"))
+        guard message["jsonrpc"]?.string == "2.0", message["id"] == .number(Double(id)),
+              !(message["result"] != nil && message["error"] != nil) else {
+            throw LocalHTTP.Failure("Invalid MCP reply")
+        }
         if let error = message["error"] {
             throw LocalHTTP.Failure("\(Self.service) refused \(method): \(error["message"]?.string ?? "no reason given")")
         }
@@ -179,7 +192,7 @@ public actor MCPClient {
     }
 
     private func headers() -> [String: String] {
-        var headers = ["Accept": "application/json, text/event-stream", "MCP-Protocol-Version": Self.protocolVersion]
+        var headers = ["Accept": "application/json, text/event-stream", "MCP-Protocol-Version": version]
         if let sessionID { headers["Mcp-Session-Id"] = sessionID }
         return headers
     }
